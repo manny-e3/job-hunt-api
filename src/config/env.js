@@ -10,6 +10,7 @@ dotenv.config({ path: path.join(serverRoot, '.env') });
 
 export const env = {
   port: Number(process.env.PORT) || 5000,
+  socketPath: process.env.SOCKET_PATH || '',
   clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
   db: {
     host: process.env.DB_HOST || '127.0.0.1',

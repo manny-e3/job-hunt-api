@@ -1,3 +1,4 @@
+import fs from 'fs';
 import express from 'express';
 import cors from 'cors';
 import { env } from './config/env.js';
@@ -47,10 +48,25 @@ app.use((err, req, res, next) => {
 async function start() {
   await initDb();
   console.log(`Connected to MySQL database "${env.db.database}" at ${env.db.host}:${env.db.port}`);
-  app.listen(env.port, () => {
-    console.log(`Job Hunter server listening on http://localhost:${env.port}`);
-    startCronScheduler();
-  });
+  if (env.socketPath) {
+    if (fs.existsSync(env.socketPath)) {
+      fs.unlinkSync(env.socketPath);
+    }
+    app.listen(env.socketPath, () => {
+      try {
+        fs.chmodSync(env.socketPath, 0o777);
+      } catch (err) {
+        console.warn(`Unable to chmod socket ${env.socketPath}:`, err.message);
+      }
+      console.log(`Job Hunter server listening on Unix socket ${env.socketPath}`);
+      startCronScheduler();
+    });
+  } else {
+    app.listen(env.port, () => {
+      console.log(`Job Hunter server listening on http://localhost:${env.port}`);
+      startCronScheduler();
+    });
+  }
 }
 
 start().catch((err) => {
