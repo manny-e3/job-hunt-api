@@ -2,19 +2,107 @@ import { pool } from '../config/db.js';
 import { searchGoogle } from './serpService.js';
 import { notifyNewJobs } from './notifierService.js';
 
-async function insertJobsAndUpdateLastRun(queryId, results) {
+const TRACKING_PARAMS = new Set([
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'utm_term',
+  'utm_content',
+  'ashby_jid',
+  'gh_src',
+  'ref',
+  'source',
+]);
+
+function normalizeJobUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    for (const key of Array.from(parsed.searchParams.keys())) {
+      if (TRACKING_PARAMS.has(key.toLowerCase())) {
+        parsed.searchParams.delete(key);
+      }
+    }
+    const qs = parsed.searchParams.toString();
+    const pathname = parsed.pathname.replace(/\/+$/, '') || '/';
+    return `${parsed.origin}${pathname}${qs ? `?${qs}` : ''}`;
+  } catch {
+    return String(rawUrl || '').trim().replace(/\/+$/, '');
+  }
+}
+
+function parseKeywords(raw) {
+  if (!raw) return [];
+  return String(raw)
+    .split(',')
+    .map((k) => k.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function filterResultsBySiteOperator(results, queryString) {
+  const match = String(queryString || '').match(/(?:^|\s)(?:site|inurl):([^\s]+)/i);
+  if (!match) return results;
+
+  const rawTarget = match[1].replace(/^https?:\/\//i, '').toLowerCase();
+  const slashIdx = rawTarget.indexOf('/');
+  const expectedHost = (slashIdx >= 0 ? rawTarget.slice(0, slashIdx) : rawTarget).replace(
+    /^www\./,
+    ''
+  );
+  const expectedPath = slashIdx >= 0 ? rawTarget.slice(slashIdx) : '';
+
+  if (!expectedHost || !expectedHost.includes('.')) return results;
+
+  return results.filter((job) => {
+    try {
+      const parsed = new URL(job.url);
+      const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+      const hostMatches = host === expectedHost || host.endsWith(`.${expectedHost}`);
+      if (!hostMatches) return false;
+      if (expectedPath && !parsed.pathname.toLowerCase().startsWith(expectedPath)) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+function filterResultsByKeywords(results, query) {
+  const domainFiltered = filterResultsBySiteOperator(results, query.query_string);
+  const mustInclude = parseKeywords(query.must_include);
+  const excludeKeywords = parseKeywords(query.exclude_keywords);
+
+  if (mustInclude.length === 0 && excludeKeywords.length === 0) {
+    return domainFiltered;
+  }
+
+  return domainFiltered.filter((job) => {
+    const haystack = `${job.title || ''} ${job.snippet || ''}`.toLowerCase();
+    if (excludeKeywords.some((kw) => haystack.includes(kw))) {
+      return false;
+    }
+    if (mustInclude.length > 0 && !mustInclude.some((kw) => haystack.includes(kw))) {
+      return false;
+    }
+    return true;
+  });
+}
+
+async function insertJobsAndUpdateLastRun(queryId, userId, results) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
 
     const insertedJobs = [];
     for (const job of results) {
+      const cleanUrl = normalizeJobUrl(job.url).slice(0, 512);
       const [info] = await conn.query(
-        'INSERT IGNORE INTO jobs (query_id, title, url, snippet) VALUES (?, ?, ?, ?)',
-        [queryId, job.title.slice(0, 512), job.url.slice(0, 512), job.snippet]
+        'INSERT IGNORE INTO jobs (user_id, query_id, title, url, snippet) VALUES (?, ?, ?, ?, ?)',
+        [userId || null, queryId, job.title.slice(0, 512), cleanUrl, job.snippet]
       );
       if (info.affectedRows > 0) {
-        insertedJobs.push({ id: info.insertId, ...job });
+        insertedJobs.push({ id: info.insertId, ...job, url: cleanUrl });
       }
     }
 
@@ -58,7 +146,8 @@ export async function runQuery(queryId) {
       timeFilter: query.time_filter,
     });
 
-    const newJobs = await insertJobsAndUpdateLastRun(query.id, results);
+    const filteredResults = filterResultsByKeywords(results, query);
+    const newJobs = await insertJobsAndUpdateLastRun(query.id, query.user_id, filteredResults);
     const [logInfo] = await pool.query(
       'INSERT INTO run_logs (query_id, jobs_found, new_jobs_added, status, error_message) VALUES (?, ?, ?, ?, ?)',
       [query.id, results.length, newJobs.length, 'success', null]
@@ -66,7 +155,13 @@ export async function runQuery(queryId) {
     const log = await getLogById(logInfo.insertId);
 
     if (newJobs.length > 0) {
-      await notifyNewJobs({ queryLabel: query.label, newJobs });
+      await notifyNewJobs({
+        queryId: query.id,
+        userId: query.user_id,
+        queryLabel: query.label,
+        queryString: query.query_string,
+        newJobs,
+      });
     }
 
     return {

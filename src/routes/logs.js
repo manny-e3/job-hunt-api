@@ -9,11 +9,12 @@ router.get('/', async (req, res) => {
     `
     SELECT rl.*, sq.label AS query_label
     FROM run_logs rl
-    LEFT JOIN search_queries sq ON sq.id = rl.query_id
+    INNER JOIN search_queries sq ON sq.id = rl.query_id
+    WHERE sq.user_id = ?
     ORDER BY rl.executed_at DESC, rl.id DESC
     LIMIT ?
   `,
-    [limit]
+    [req.user.id, limit]
   );
 
   res.json(logs);

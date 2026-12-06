@@ -24,6 +24,7 @@ export const env = {
   cronSchedule: process.env.CRON_SCHEDULE || '0 8 * * *',
   cronTimezone: process.env.CRON_TIMEZONE || 'Africa/Lagos',
   cronSecret: process.env.CRON_SECRET || '',
+  jwtSecret: process.env.JWT_SECRET || process.env.CRON_SECRET || 'job-hunter-dev-secret-change-me',
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || '',
   telegramChatId: process.env.TELEGRAM_CHAT_ID || '',
   smtp: {

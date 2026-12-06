@@ -6,25 +6,37 @@ import queriesRouter from './routes/queries.js';
 import jobsRouter from './routes/jobs.js';
 import logsRouter from './routes/logs.js';
 import cronRouter from './routes/cron.js';
+import subscribersRouter from './routes/subscribers.js';
+import profileRouter from './routes/profile.js';
+import authRouter from './routes/auth.js';
+import { requireAuth } from './middleware/auth.js';
 import { startCronScheduler } from './jobs/cronScheduler.js';
 
 const app = express();
 
 app.use(
   cors({
-    origin: env.clientOrigin,
+    origin(origin, callback) {
+      if (!origin || origin === env.clientOrigin || origin.startsWith('chrome-extension://')) {
+        return callback(null, true);
+      }
+      return callback(new Error('Not allowed by CORS'));
+    },
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
 
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, database: 'mysql', timestamp: new Date().toISOString() });
 });
 
-app.use('/api/queries', queriesRouter);
-app.use('/api/jobs', jobsRouter);
-app.use('/api/logs', logsRouter);
+app.use('/api/auth', authRouter);
+app.use('/api/queries', requireAuth, queriesRouter);
+app.use('/api/jobs', requireAuth, jobsRouter);
+app.use('/api/logs', requireAuth, logsRouter);
 app.use('/api/cron', cronRouter);
+app.use('/api/subscribers', requireAuth, subscribersRouter);
+app.use('/api/profile', requireAuth, profileRouter);
 
 app.use((err, req, res, next) => {
   const status = err.statusCode || 500;
