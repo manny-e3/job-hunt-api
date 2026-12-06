@@ -68,10 +68,26 @@ function filterResultsBySiteOperator(results, queryString) {
   });
 }
 
+function extractNegativeTermsFromQuery(queryString = '') {
+  const negatives = [];
+  const regex = /(?:^|\s)-"([^"]+)"|(?:^|\s)-([^\s"]+)/g;
+  let match;
+  while ((match = regex.exec(String(queryString))) !== null) {
+    const term = (match[1] || match[2] || '').trim().toLowerCase();
+    if (term) negatives.push(term);
+  }
+  return negatives;
+}
+
 function filterResultsByKeywords(results, query) {
   const domainFiltered = filterResultsBySiteOperator(results, query.query_string);
   const mustInclude = parseKeywords(query.must_include);
-  const excludeKeywords = parseKeywords(query.exclude_keywords);
+  const excludeKeywords = Array.from(
+    new Set([
+      ...parseKeywords(query.exclude_keywords),
+      ...extractNegativeTermsFromQuery(query.query_string),
+    ])
+  );
 
   if (mustInclude.length === 0 && excludeKeywords.length === 0) {
     return domainFiltered;
