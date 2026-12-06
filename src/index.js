@@ -16,13 +16,28 @@ import { startCronScheduler } from './jobs/cronScheduler.js';
 
 const app = express();
 
+const allowedOrigins = new Set(
+  String(env.clientOrigin || '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/$/, ''))
+    .filter(Boolean)
+);
+
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || origin === env.clientOrigin || origin.startsWith('chrome-extension://')) {
+      const normalized = origin ? origin.replace(/\/$/, '') : '';
+      if (
+        !origin ||
+        allowedOrigins.has('*') ||
+        allowedOrigins.has(normalized) ||
+        normalized.startsWith('chrome-extension://') ||
+        normalized.startsWith('http://localhost:') ||
+        normalized.startsWith('http://127.0.0.1:')
+      ) {
         return callback(null, true);
       }
-      return callback(new Error('Not allowed by CORS'));
+      return callback(null, false);
     },
   })
 );
