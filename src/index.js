@@ -10,6 +10,7 @@ import cronRouter from './routes/cron.js';
 import subscribersRouter from './routes/subscribers.js';
 import profileRouter from './routes/profile.js';
 import authRouter from './routes/auth.js';
+import healthRouter from './routes/health.js';
 import { requireAuth } from './middleware/auth.js';
 import { startCronScheduler } from './jobs/cronScheduler.js';
 
@@ -27,9 +28,7 @@ app.use(
 );
 app.use(express.json({ limit: '10mb' }));
 
-app.get('/api/health', (req, res) => {
-  res.json({ ok: true, database: 'mysql', timestamp: new Date().toISOString() });
-});
+app.use('/api/health', healthRouter);
 
 app.use('/api/auth', authRouter);
 app.use('/api/queries', requireAuth, queriesRouter);
